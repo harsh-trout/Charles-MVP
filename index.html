@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Pricing Calibration</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #f5f4f0; font-family: -apple-system, 'Helvetica Neue', sans-serif; }
+    input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; width: 100%; }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 26px; height: 26px; border-radius: 50%;
+      background: #fff; border: 2px solid #c8960c;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    }
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; }
+    input:focus { outline: none; }
+    button { -webkit-tap-highlight-color: transparent; font-family: -apple-system, 'Helvetica Neue', sans-serif; }
+  </style>
+</head>
+<body>
+
+  <!--
+    IMPORTANT: This hidden form registers the form with Netlify at build/deploy time.
+    The React app submits via fetch() — but Netlify needs this HTML form to exist
+    in the page source to detect it. Do NOT remove.
+  -->
+  <form name="pricing-calibration" netlify netlify-honeypot="bot-field" hidden>
+    <input type="text" name="bot-field" />
+    <input type="text" name="services" />
+    <input type="text" name="min_job" />
+    <input type="text" name="preference" />
+    <input type="text" name="reaction" />
+    <input type="text" name="submitted_at" />
+  </form>
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const INITIAL_SERVICES = [
+      { id: 1, name: "Painting",    low: 3000, high: 8000  },
+      { id: 2, name: "Flooring",    low: 2500, high: 10000 },
+      { id: 3, name: "Blinds",      low: 100,  high: 300   },
+      { id: 4, name: "Fan Install", low: 150,  high: 500   },
+      { id: 5, name: "Door",        low: 200,  high: 1200  },
+      { id: 6, name: "Closet",      low: 500,  high: 3500  },
+    ];
+
+    const fmt = (n) => n >= 1000 ? `$${(n/1000).toFixed(n % 1000 === 0 ? 0 : 1)}k` : `$${n}`;
+
+    const PREFS = [
+      { id: "bigger", label: "Bigger jobs",     sub: "Higher ticket, more planning",  icon: "🏗️" },
+      { id: "quick",  label: "Quick small jobs", sub: "Fast turnaround, more volume",  icon: "⚡" },
+      { id: "mix",    label: "Mix of both",      sub: "Flexible, case by case",        icon: "🎯" },
+    ];
+
+    const REACTIONS = [
+      { id: "saves",  label: "Saves me time",        icon: "⏱️" },
+      { id: "charge", label: "Helps me charge more", icon: "💰" },
+      { id: "nodiff", label: "No difference",        icon: "🤷" },
+      { id: "unsure", label: "Not sure yet",         icon: "🔍" },
+    ];
+
+    const TOTAL = 5;
+
+    const encode = (data) =>
+      Object.keys(data).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(data[k])).join("&");
+
+    function App() {
+      const [step, setStep]           = useState(0);
+      const [services, setServices]   = useState(INITIAL_SERVICES);
+      const [minJob, setMinJob]       = useState(500);
+      const [pref, setPref]           = useState(null);
+      const [reaction, setReaction]   = useState(null);
+      const [nextId, setNextId]       = useState(10);
+      const [submitting, setSubmitting] = useState(false);
+      const [done, setDone]           = useState(false);
+
+      const updateSvc = (id, field, val) =>
+        setServices(p => p.map(s => s.id === id ? { ...s, [field]: val } : s));
+      const deleteSvc = (id) => setServices(p => p.filter(s => s.id !== id));
+      const addSvc = () => {
+        setServices(p => [...p, { id: nextId, name: "New service", low: 200, high: 1000 }]);
+        setNextId(n => n + 1);
+      };
+
+      const low  = services.length ? Math.min(...services.map(s => s.low))  : 0;
+      const high = services.length ? Math.max(...services.map(s => s.high)) : 0;
+      const sliderPct = ((minJob - 100) / (5000 - 100)) * 100;
+
+      const next = () => setStep(s => Math.min(s + 1, TOTAL - 1));
+      const back = () => setStep(s => Math.max(s - 1, 0));
+
+      const submit = async () => {
+        setSubmitting(true);
+        try {
+          await fetch("/", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: encode({
+              "form-name":    "pricing-calibration",
+              services:       services.map(s => `${s.name}: ${fmt(s.low)}–${fmt(s.high)}`).join(" | "),
+              min_job:        minJob >= 5000 ? "$5,000+" : `$${minJob.toLocaleString()}`,
+              preference:     PREFS.find(p => p.id === pref)?.label    || "—",
+              reaction:       REACTIONS.find(r => r.id === reaction)?.label || "—",
+              submitted_at:   new Date().toLocaleString(),
+            }),
+          });
+          setDone(true);
+        } catch {
+          alert("Couldn't save. Check your connection and try again.");
+        } finally {
+          setSubmitting(false);
+        }
+      };
+
+      // ── Shared style tokens ────────────────────────────────────────
+      const C = {
+        amber: "#c8960c", amberLight: "#fdf8ec", amberBorder: "#e8d090",
+        green: "#2e7d4f", greenLight: "#f0f9f4", greenBorder: "#90cca8",
+        border: "#e0ddd8", bg: "#f5f4f0", text: "#1a1a1a", muted: "#777", faint: "#bbb",
+      };
+      const stepLbl = { fontSize: 11, letterSpacing: "0.12em", color: C.amber, textTransform: "uppercase", fontWeight: 700, marginBottom: 8 };
+      const H1 = { fontSize: 24, fontWeight: 700, color: C.text, marginBottom: 6, lineHeight: 1.2 };
+      const Sub = { fontSize: 15, color: C.muted, marginBottom: 24, lineHeight: 1.5 };
+      const Card = { background: "#fff", borderRadius: 14, padding: "16px", marginBottom: 10, border: `1px solid ${C.border}` };
+      const BigCard = { background: "#fff", borderRadius: 16, padding: "22px 20px", border: `1px solid ${C.border}`, marginBottom: 14 };
+
+      // ── Success ────────────────────────────────────────────────────
+      if (done) return (
+        <div style={{ minHeight: "100vh", background: C.bg, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, textAlign: "center" }}>
+          <div style={{ fontSize: 52, marginBottom: 20 }}>✅</div>
+          <h1 style={{ fontSize: 26, fontWeight: 700, color: C.text, marginBottom: 12 }}>All done!</h1>
+          <p style={{ fontSize: 16, color: C.muted, lineHeight: 1.6, marginBottom: 32, maxWidth: 300 }}>
+            Your pricing calibration has been saved. We'll use this to build your estimator.
+          </p>
+          <div style={{ ...BigCard, width: "100%", maxWidth: 340, textAlign: "left", marginBottom: 0 }}>
+            <div style={{ fontSize: 11, color: C.faint, textTransform: "uppercase", letterSpacing: "0.1em", fontWeight: 600, marginBottom: 14 }}>Your signals</div>
+            {[
+              { label: "Min job",     val: minJob >= 5000 ? "$5k+" : `$${minJob.toLocaleString()}`, color: "#b07d10" },
+              { label: "Focus",       val: PREFS.find(p => p.id === pref)?.label        || "—", color: "#2e5f8a" },
+              { label: "Pre-pricing", val: REACTIONS.find(r => r.id === reaction)?.label || "—", color: C.green },
+            ].map((r, i, a) => (
+              <div key={r.label} style={{ display: "flex", justifyContent: "space-between", paddingBottom: i < a.length-1 ? 12 : 0, marginBottom: i < a.length-1 ? 12 : 0, borderBottom: i < a.length-1 ? "1px solid #f5f4f0" : "none" }}>
+                <span style={{ fontSize: 12, color: C.faint, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>{r.label}</span>
+                <span style={{ fontSize: 16, fontWeight: 700, color: r.color }}>{r.val}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+
+      // ── Wizard ─────────────────────────────────────────────────────
+      return (
+        <div style={{ minHeight: "100vh", background: C.bg, display: "flex", flexDirection: "column" }}>
+
+          {/* Header */}
+          <div style={{ background: "#fff", borderBottom: `1px solid ${C.border}`, padding: "16px 20px 14px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", background: C.amber }} />
+                <span style={{ fontSize: 12, letterSpacing: "0.1em", color: "#999", textTransform: "uppercase", fontWeight: 500 }}>
+                  Pricing Calibration
+                </span>
+              </div>
+              <span style={{ fontSize: 12, color: C.faint }}>{step + 1} / {TOTAL}</span>
+            </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {Array.from({ length: TOTAL }).map((_, i) => (
+                <div key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= step ? C.amber : "#e8e5e0", transition: "background 0.3s" }} />
+              ))}
+            </div>
+          </div>
+
+          {/* Body */}
+          <div style={{ flex: 1, padding: "28px 20px 110px", overflowY: "auto" }}>
+
+            {/* ── Step 1: Ranges ── */}
+            {step === 0 && <>
+              <div style={stepLbl}>Step 1 of 5</div>
+              <h1 style={H1}>Your service ranges</h1>
+              <p style={Sub}>Adjust anything that feels off.</p>
+              {services.map(svc => (
+                <div key={svc.id} style={Card}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <input value={svc.name} onChange={e => updateSvc(svc.id, "name", e.target.value)}
+                      style={{ fontSize: 16, fontWeight: 600, color: C.text, background: "none", border: "none", flex: 1 }} />
+                    <button onClick={() => deleteSvc(svc.id)}
+                      style={{ background: "none", border: "none", color: "#ccc", fontSize: 22, cursor: "pointer", lineHeight: 1, padding: "0 0 0 8px" }}>×</button>
+                  </div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    {[["low", C.amber, C.amberLight, C.amberBorder, "#b07d10"], ["high", C.green, C.greenLight, C.greenBorder, C.green]].map(([field, accent, bg, border, textColor]) => (
+                      <div key={field} style={{ flex: 1 }}>
+                        <div style={{ fontSize: 10, color: C.faint, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 5, fontWeight: 600 }}>{field}</div>
+                        <div style={{ position: "relative" }}>
+                          <span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: accent, fontSize: 14, fontWeight: 700 }}>$</span>
+                          <input type="number" value={svc[field]} onChange={e => updateSvc(svc.id, field, Number(e.target.value))}
+                            style={{ width: "100%", padding: "10px 8px 10px 24px", background: bg, border: `1.5px solid ${border}`, borderRadius: 8, color: textColor, fontWeight: 700, fontSize: 16 }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <button onClick={addSvc}
+                style={{ width: "100%", padding: "14px", background: "none", border: "1.5px dashed #ccc", borderRadius: 12, color: "#aaa", fontSize: 14, cursor: "pointer", marginTop: 4 }}>
+                + Add service
+              </button>
+            </>}
+
+            {/* ── Step 2: Minimum ── */}
+            {step === 1 && <>
+              <div style={stepLbl}>Step 2 of 5</div>
+              <h1 style={H1}>Minimum job value</h1>
+              <p style={Sub}>What's the smallest job worth your time?</p>
+              <div style={{ ...BigCard, padding: "28px 24px" }}>
+                <div style={{ textAlign: "center", marginBottom: 32 }}>
+                  <div style={{ fontSize: 56, fontWeight: 700, color: C.text, letterSpacing: "-0.02em" }}>
+                    {minJob >= 5000 ? "$5,000+" : `$${minJob.toLocaleString()}`}
+                  </div>
+                  <div style={{ fontSize: 13, color: C.faint, marginTop: 4 }}>per job</div>
+                </div>
+                <div style={{ position: "relative", padding: "14px 0", marginBottom: 8 }}>
+                  <div style={{ position: "absolute", top: "50%", left: 0, right: 0, height: 4, background: "#eee", borderRadius: 2, transform: "translateY(-50%)" }} />
+                  <div style={{ position: "absolute", top: "50%", left: 0, width: `${sliderPct}%`, height: 4, background: C.amber, borderRadius: 2, transform: "translateY(-50%)", transition: "width 0.05s" }} />
+                  <input type="range" min={100} max={5000} step={50} value={minJob} onChange={e => setMinJob(Number(e.target.value))}
+                    style={{ position: "relative", width: "100%", background: "transparent" }} />
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: 12, color: C.faint }}>$100</span>
+                  <span style={{ fontSize: 12, color: C.faint }}>$5,000+</span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                {[250, 500, 1000, 2000].map(v => (
+                  <button key={v} onClick={() => setMinJob(v)}
+                    style={{ flex: 1, padding: "11px 4px", borderRadius: 10, border: minJob === v ? `2px solid ${C.amber}` : `1.5px solid ${C.border}`, background: minJob === v ? C.amberLight : "#fff", color: minJob === v ? "#b07d10" : "#888", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
+                    {fmt(v)}
+                  </button>
+                ))}
+              </div>
+            </>}
+
+            {/* ── Step 3: Preference ── */}
+            {step === 2 && <>
+              <div style={stepLbl}>Step 3 of 5</div>
+              <h1 style={H1}>What do you want more of?</h1>
+              <p style={Sub}>Tap one to continue.</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {PREFS.map(opt => (
+                  <button key={opt.id} onClick={() => { setPref(opt.id); setTimeout(next, 280); }}
+                    style={{ width: "100%", padding: "18px 20px", borderRadius: 14, cursor: "pointer", textAlign: "left", border: pref === opt.id ? `2px solid ${C.amber}` : `1.5px solid ${C.border}`, background: pref === opt.id ? C.amberLight : "#fff", display: "flex", alignItems: "center", gap: 16, transition: "all 0.15s" }}>
+                    <span style={{ fontSize: 30 }}>{opt.icon}</span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 17, fontWeight: 600, color: C.text, marginBottom: 2 }}>{opt.label}</div>
+                      <div style={{ fontSize: 13, color: "#999" }}>{opt.sub}</div>
+                    </div>
+                    {pref === opt.id && <span style={{ color: C.amber, fontSize: 20 }}>✓</span>}
+                  </button>
+                ))}
+              </div>
+            </>}
+
+            {/* ── Step 4: Reaction ── */}
+            {step === 3 && <>
+              <div style={stepLbl}>Step 4 of 5</div>
+              <h1 style={H1}>If customers saw your ranges upfront...</h1>
+              <p style={Sub}>What's your gut reaction?</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {REACTIONS.map(opt => (
+                  <button key={opt.id} onClick={() => { setReaction(opt.id); setTimeout(next, 280); }}
+                    style={{ width: "100%", padding: "18px 20px", borderRadius: 14, cursor: "pointer", textAlign: "left", border: reaction === opt.id ? `2px solid ${C.green}` : `1.5px solid ${C.border}`, background: reaction === opt.id ? C.greenLight : "#fff", display: "flex", alignItems: "center", gap: 16, transition: "all 0.15s" }}>
+                    <span style={{ fontSize: 28 }}>{opt.icon}</span>
+                    <div style={{ fontSize: 17, fontWeight: 600, color: C.text, flex: 1 }}>{opt.label}</div>
+                    {reaction === opt.id && <span style={{ color: C.green, fontSize: 20 }}>✓</span>}
+                  </button>
+                ))}
+              </div>
+            </>}
+
+            {/* ── Step 5: Preview + Submit ── */}
+            {step === 4 && <>
+              <div style={{ ...stepLbl, color: C.green }}>Step 5 of 5</div>
+              <h1 style={H1}>What customers see</h1>
+              <p style={Sub}>Review your ranges, then submit.</p>
+
+              <div style={BigCard}>
+                <div style={{ fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: C.faint, marginBottom: 10, fontWeight: 600 }}>Typical project range</div>
+                <div style={{ fontSize: 40, fontWeight: 700, color: C.text, letterSpacing: "-0.02em", marginBottom: 4 }}>
+                  {fmt(low)} <span style={{ color: "#ddd", fontWeight: 300 }}>–</span> {fmt(high)}
+                </div>
+                <div style={{ fontSize: 13, color: "#aaa", marginBottom: 20 }}>Final price depends on scope, materials & timeline</div>
+                <div style={{ borderTop: "1px solid #f0ede8", paddingTop: 16, display: "flex", flexDirection: "column", gap: 11 }}>
+                  {services.map(svc => (
+                    <div key={svc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 14, color: "#555" }}>{svc.name}</span>
+                      <span style={{ fontSize: 14, color: "#222", fontWeight: 700 }}>{fmt(svc.low)} – {fmt(svc.high)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ background: "#fff", borderRadius: 16, padding: "20px", border: `1px solid ${C.border}`, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: C.faint, marginBottom: 16, fontWeight: 600 }}>Your signals</div>
+                {[
+                  { label: "Min job",     val: minJob >= 5000 ? "$5k+" : `$${minJob.toLocaleString()}`, color: "#b07d10" },
+                  { label: "Focus",       val: PREFS.find(p => p.id === pref)?.label        || "—", color: "#2e5f8a" },
+                  { label: "Pre-pricing", val: REACTIONS.find(r => r.id === reaction)?.label || "—", color: C.green },
+                ].map((r, i, a) => (
+                  <div key={r.label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: i < a.length-1 ? 12 : 0, marginBottom: i < a.length-1 ? 12 : 0, borderBottom: i < a.length-1 ? "1px solid #f5f4f0" : "none" }}>
+                    <span style={{ fontSize: 12, color: "#aaa", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>{r.label}</span>
+                    <span style={{ fontSize: 16, fontWeight: 700, color: r.val === "—" ? "#ddd" : r.color }}>{r.val}</span>
+                  </div>
+                ))}
+              </div>
+            </>}
+          </div>
+
+          {/* Footer */}
+          <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, background: "#fff", borderTop: `1px solid ${C.border}`, padding: "14px 20px 28px", display: "flex", gap: 10 }}>
+            {step > 0 && (
+              <button onClick={back}
+                style={{ flex: 1, padding: "15px", borderRadius: 12, border: `1.5px solid ${C.border}`, background: "#fff", color: "#666", fontSize: 15, fontWeight: 600, cursor: "pointer" }}>
+                ← Back
+              </button>
+            )}
+            {step < TOTAL - 1 && (
+              <button onClick={next}
+                style={{ flex: 2, padding: "15px", borderRadius: 12, border: "none", background: C.amber, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
+                {step === 2 || step === 3 ? "Skip →" : "Continue →"}
+              </button>
+            )}
+            {step === TOTAL - 1 && (
+              <button onClick={submit} disabled={submitting}
+                style={{ flex: 2, padding: "15px", borderRadius: 12, border: "none", background: submitting ? "#ddd" : C.green, color: "#fff", fontSize: 15, fontWeight: 700, cursor: submitting ? "default" : "pointer", transition: "background 0.2s" }}>
+                {submitting ? "Saving..." : "Submit ✓"}
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
